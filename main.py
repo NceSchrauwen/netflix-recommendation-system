@@ -11,8 +11,8 @@ import tkinter as tk
 global netflix_titles
 global gui_instance # Global variable to store the GUI instance
 
-# Desired number of recommendations to be displayed
-num_suggestions = 6
+# Desired number of recommendations to be displayed (updated from 6 to 10)
+num_suggestions = 10
 
 # Define the main function and it's functions to run the application
 def main():

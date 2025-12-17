@@ -1,4 +1,1 @@
-Hopeless Romantic: False
-Comedy Lover: False
-Classic Enthusiast: False
-Horror Fanatic: False
+Hopeless Romantic

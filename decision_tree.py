@@ -7,6 +7,8 @@ import random
 import mysql
 import mysql.connector
 import time
+
+from other_functions import get_normalized_genres
 from title import NetflixTitle
 
 # Global variables
@@ -220,31 +222,40 @@ def calculate_jaccard_similarity(set1, set2):
     # Intersection is divided by the union of the two sets to get the jaccard similarity score, if the union is not 0
     return intersection / union if union != 0 else 0
 
-# Compare the scored titles and their cast to the non-scored titles and their cast to get the jaccard similarity scores
+# Function to split values, strips whitespace to return just the values to be processed
+def to_token_set(value: str):
+    # splits on comma, strips spaces, lowercases, ignores empty tokens
+    if not value:
+        return set()
+    return {v.strip().lower() for v in value.split(",") if v.strip()}
+
+# Get the scored cast/director and compare them to the non-scored cast/director to calculate the jaccard similarity and process it
 def get_recommendations_based_on_similarity(scored_titles, non_scored_titles):
-    # Define the jaccard similarities scored and non-scored lists to fill with the jaccard similarity scores
     jaccard_similarities_scored = []
     jaccard_similarities_non_scored = []
 
-    # Loop through the scored titles and non-scored titles to calculate the jaccard similarity
     for scored_title in scored_titles:
-        # Split the cast by comma and create a set of scored cast members, if empty set to an empty set
-        scored_cast = set(scored_title.cast.split(",")) if scored_title.cast else set()
-        # Loop through the non-scored titles to calculate the jaccard similarity
+        scored_cast = to_token_set(scored_title.cast)
+        scored_directors = to_token_set(scored_title.director)
+
+        # combine signals (cast + director(s)), if one or both is not available it will be handled (set union)
+        scored_tokens = scored_cast | scored_directors
+
+        # Iterate the non-scored titles and return the values of the cast and director(s)
         for non_scored_title in non_scored_titles:
-            # Split the cast by comma and create a set of non-scored cast members, if empty set to an empty set
-            non_scored_cast = set(non_scored_title.cast.split(",")) if non_scored_title.cast else set()
-            # Calculate the jaccard similarity score between the scored and non-scored cast members (Intersection/Union)
-            similarity_score = calculate_jaccard_similarity(scored_cast, non_scored_cast)
-            # Append the scored title with the similarity score to the jaccard similarities scored list
+            non_cast = to_token_set(non_scored_title.cast)
+            non_directors = to_token_set(non_scored_title.director)
+            # Combine the result via union shortcut, if one or all values are unavailable it'll be properly handled
+            non_tokens = non_cast | non_directors
+
+            # Compare the scored cast/director(s) against those of non-scored titles
+            similarity_score = calculate_jaccard_similarity(scored_tokens, non_tokens)
+
+            # Add/update the jaccard similarity for the scored and non-scored titles
             jaccard_similarities_scored.append((scored_title.title, similarity_score))
-            # Append the non-scored title with the similarity score to the jaccard similarities non-scored list
             jaccard_similarities_non_scored.append((non_scored_title.title, similarity_score))
 
-    # Return both lists in order to be able to update (and to use) the jaccard similarity scores in the database and
-    # application later on
     return jaccard_similarities_scored, jaccard_similarities_non_scored
-
 
 # Function to filter out the positive similarity scores in the jaccard similarities list in order to update the jaccard similarity scores in the database later on
 def filter_positive_similarity_scores(jaccard_similarities, threshold):
@@ -500,31 +511,41 @@ def recursive_build_tree(node, netflix_data, selected_title, child_friendly_pref
         # Filter out the selected title from the Netflix data to make sure the selected title is not recommended
         altered_netflix_data = [title for title in netflix_data if title.show_id != selected_title.show_id]
 
-        # Recommend titles based on (any of) the genre(s) that the selected title belongs to
-        similar_genre_data = [title for title in altered_netflix_data if any(
-            genre.lower() in title.listed_in.lower() for genre in selected_title.listed_in.split(','))]
+        # Normalize the genre of the selected title
+        selected_genres = get_normalized_genres(selected_title.listed_in)
 
-        # If the sample title is a movie, then recommend movie titles
-        if selected_title.type.lower() == "movie":
-            # Loop through the similar genre data to get the titles that are movies
-            same_type_data = [title for title in similar_genre_data if title.type.lower() == "movie"]
-        # If the sample title is a tv show, then recommend tv show titles
-        elif selected_title.type.lower() == "tv show":
-            # Loop through the similar genre data to get the titles that are tv shows
-            same_type_data = [title for title in similar_genre_data if title.type.lower() == "tv show"]
-        # If the title type is not defined as a movie or tv show then print an error message
-        else:
-            print('Invalid title type')
+        # Iterate over the other titles, normalize their genre(s) and keep the titles that match the normalized genre of the selected title
+        similar_genre_data = [
+            title for title in altered_netflix_data
+            if selected_genres & get_normalized_genres(title.listed_in)
+        ]
+
+        if not similar_genre_data:
+            print('No titles found that have the same genre')
             return
 
-        # If no titles are found that have the same genre and type as the sample title print a message to the console
-        if not same_type_data:
-            print('No titles found that have the same genre and type')
-            return
+
+        # # If the sample title is a movie, then recommend movie titles -> !! Only enable when you want movies and series to be separate !!
+        # if selected_title.type.lower() == "movie":
+        #     # Loop through the similar genre data to get the titles that are movies
+        #     same_type_data = [title for title in similar_genre_data if title.type.lower() == "movie"]
+        # # If the sample title is a tv show, then recommend tv show titles
+        # elif selected_title.type.lower() == "tv show":
+        #     # Loop through the similar genre data to get the titles that are tv shows
+        #     same_type_data = [title for title in similar_genre_data if title.type.lower() == "tv show"]
+        # # If the title type is not defined as a movie or tv show then print an error message
+        # else:
+        #     print('Invalid title type')
+        #     return
+        #
+        # # If no titles are found that have the same genre and type as the sample title print a message to the console
+        # if not same_type_data:
+        #     print('No titles found that have the same genre and type')
+        #     return
 
         # If the user wants to watch a child-friendly movie/season, create a new list of titles that are rated with only the ages listed exluding "NR"
         if child_friendly_preference == "yes":
-            child_friendly_data = [title for title in same_type_data if
+            child_friendly_data = [title for title in similar_genre_data if
                                 title.rating and title.rating.lower() in ["g", "tv-y", "tv-y7", "tv-g", "pg", "tv-pg"] and title.rating.lower != "nr"]
 
             # If there is child_friendly_data, then add a left direction and the corresponding criteria to the list
@@ -681,7 +702,7 @@ def recursive_build_tree(node, netflix_data, selected_title, child_friendly_pref
 
         # If the user does not want to watch a child-friendly movie/season, create a new list of titles that are not rated with the ages listed (thus also inluding "NR")
         elif child_friendly_preference == "no":
-            non_child_friendly_data = [title for title in same_type_data if title.rating and title.rating.lower() not in ["g", "tv-y", "tv-y7", "tv-g", "pg", "tv-pg"]]
+            non_child_friendly_data = [title for title in similar_genre_data if title.rating and title.rating.lower() not in ["g", "tv-y", "tv-y7", "tv-g", "pg", "tv-pg"]]
 
             # If there is non_child_friendly_data, then add a right direction and the corresponding criteria to the list
             if non_child_friendly_data:

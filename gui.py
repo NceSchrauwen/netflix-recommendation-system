@@ -31,6 +31,8 @@ class NetflixGUI:
         self.create_tab2()
         self.create_tab3()
 
+        self.netflix_titles = connect_db()  # do this once
+
     # Function to create the first tab
     def create_tab1(self):
         # Create the first tab and set the title
@@ -437,40 +439,108 @@ class NetflixGUI:
         self.prev_button.config(state="disabled" if self.current_page == 1 else "normal")  # Disable previous button if on first page
         self.next_button.config(state="disabled" if len(results) < self.titles_per_page else "normal")  # Disable next button if on last page
 
-    # Function to be able to double click on a title to select it
+    # # Function to be able to double click on a title to select it
+    # def on_double_click(self, event):
+    #     # Get the selected item from the Treeview
+    #     try:
+    #         # Identify the selected item based on the mouse pointer
+    #         selected_item = self.treeView1.identify_row(event.y) # Get the selected item
+    #         print(f"--- Selected item: {selected_item} ---")
+    #
+    #         # If no item is selected, print an error message and set the selected title to None
+    #         if not selected_item:
+    #             print("No item selected.")
+    #             self.selected_title = None
+    #             return
+    #
+    #         # Get the values of the selected item from mouse pointer
+    #         values = self.treeView1.item(selected_item, 'values')
+    #         # If no values are found, print an error message and set the selected title to None
+    #         if not values:
+    #             print("No values found.")
+    #             self.selected_title = None
+    #             return
+    #
+    #         # Get the show ID of the selected item
+    #         show_id = values[0]
+    #
+    #         # Get all netflix titles from the database
+    #         netflix_titles = connect_db()
+    #         # Search the specific title based on the show ID with the netflix titles
+    #         title = get_show_id_title(netflix_titles, show_id)
+    #         # Store the selected title in the class attribute to later access via the gui_instance in main.py
+    #         self.selected_title = title
+    #         print(f"Selected title: {self.selected_title}")
+    #
+    #     # Handle exceptions if any occur
+    #     except Exception as e:
+    #         print(f"Error: {e}")
+    #         self.selected_title = None
+
+    # def on_double_click(self, event):
+    #     try:
+    #         selected_item = self.treeView1.identify_row(event.y)
+    #         print(f"--- Selected item: {selected_item} ---")
+    #
+    #         if not selected_item:
+    #             self.selected_title = None
+    #             return
+    #
+    #         values = self.treeView1.item(selected_item, "values")
+    #         if not values:
+    #             self.selected_title = None
+    #             return
+    #
+    #         # show_id from the first column
+    #         show_id = int(values[0])  # force numeric
+    #
+    #         # IMPORTANT: search in the same list you used to fill the treeview
+    #         self.selected_title = next(
+    #             (t for t in self.netflix_titles if int(t.show_id) == show_id),
+    #             None
+    #         )
+    #
+    #         if self.selected_title is None:
+    #             print(f"Error: show_id {show_id} not found in loaded titles.")
+    #         else:
+    #             print(f"Selected title: {self.selected_title.title} ({self.selected_title.show_id})")
+    #             # updates genre_counts + achievements
+    #             get_show_id_title(self.netflix_titles, show_id)
+    #             print(f"Updated genre count w/ title: {self.selected_title.title} ({self.selected_title.listed_in})")
+    #
+    #     except Exception as e:
+    #         print(f"Error: {e}")
+    #         self.selected_title = None
+
     def on_double_click(self, event):
-        # Get the selected item from the Treeview
         try:
-            # Identify the selected item based on the mouse pointer
-            selected_item = self.treeView1.identify_row(event.y) # Get the selected item
+            selected_item = self.treeView1.identify_row(event.y)
             print(f"--- Selected item: {selected_item} ---")
 
-            # If no item is selected, print an error message and set the selected title to None
             if not selected_item:
-                print("No item selected.")
                 self.selected_title = None
                 return
 
-            # Get the values of the selected item from mouse pointer
-            values = self.treeView1.item(selected_item, 'values')
-            # If no values are found, print an error message and set the selected title to None
+            values = self.treeView1.item(selected_item, "values")
             if not values:
-                print("No values found.")
                 self.selected_title = None
                 return
 
-            # Get the show ID of the selected item
-            show_id = values[0]
+            # show_id from the first column
+            show_id = int(values[0])  # force numeric
 
-            # Get all netflix titles from the database
-            netflix_titles = connect_db()
-            # Search the specific title based on the show ID with the netflix titles
-            title = get_show_id_title(netflix_titles, show_id)
-            # Store the selected title in the class attribute to later access via the gui_instance in main.py
-            self.selected_title = title
-            print(f"Selected title: {self.selected_title}")
+            # ✅ this updates genre_counts + returns newly unlocked achievements
+            title_obj, newly_unlocked = get_show_id_title(self.netflix_titles, show_id)
 
-        # Handle exceptions if any occur
+            # store selected title for the recommendation flow
+            self.selected_title = title_obj
+
+            # ✅ show popup(s) (only if there are new unlocks)
+            if newly_unlocked:
+                self.process_achievements(newly_unlocked)
+
+            print(f"Selected title: {self.selected_title.title} ({self.selected_title.show_id})")
+
         except Exception as e:
             print(f"Error: {e}")
             self.selected_title = None
@@ -533,20 +603,20 @@ class NetflixGUI:
         else:
             print("No filtered recommended titles to populate the GUI.")
 
-        # Function to read out the CSV regarding the genre counts
-        genre_counts = read_genre_counts()
-        # Convert the genre counts to a dictionary with the genre as the key (k) and the count as the value (v)
-        genre_counts = {k: int(v) for k, v in genre_counts.items()}  # Ensure the counts are integers
-
-        # Check if the user has achieved any milestones based on the genre counts
-        achieved_milestones = check_achievement(genre_counts)
-
-        # If there are no achieved milestones, make it an empty dictionary
-        if achieved_milestones is None:
-            achieved_milestones = {}
-
-        # Process the achievements based on the achieved milestones achieved with a popup message
-        self.process_achievements(achieved_milestones)
+        # # Function to read out the CSV regarding the genre counts
+        # genre_counts = read_genre_counts()
+        # # Convert the genre counts to a dictionary with the genre as the key (k) and the count as the value (v)
+        # genre_counts = {k: int(v) for k, v in genre_counts.items()}  # Ensure the counts are integers
+        #
+        # # Check if the user has achieved any milestones based on the genre counts
+        # achieved_milestones = check_achievement(genre_counts)
+        #
+        # # If there are no achieved milestones, make it an empty dictionary
+        # if achieved_milestones is None:
+        #     achieved_milestones = {}
+        #
+        # # Process the achievements based on the achieved milestones achieved with a popup message
+        # self.process_achievements(achieved_milestones)
 
         return filtered_recommended_titles
 
@@ -587,34 +657,50 @@ class NetflixGUI:
         except ValueError:
             print("Error: Invalid input. Please enter a comma-separated list of integers. (e.g. 1, 32, 234, etc.)")
 
-    # Function to create a message for the achievement popup based on the achieved milestones
-    def process_achievements(self, achieved_milestones):
-        # Read the completed achievements from the TXT file
-        completed_achievements = read_completed_achievements()
+    # # Function to create a message for the achievement popup based on the achieved milestones
+    # def process_achievements(self, achieved_milestones):
+    #     # Read the completed achievements from the TXT file
+    #     completed_achievements = read_completed_achievements()
+    #
+    #     # Loop through the achieved milestones
+    #     for achievement, achieved in achieved_milestones.items():
+    #         print(f'Completed achievements debug: {completed_achievements}')
+    #         # If the milestone has been achieved yet not shown, create a message based on the milestone achieved and show a popup
+    #         if completed_achievements.get(achievement, True):
+    #             print(f'Achievement {achievement} achieved and not previously completed.')
+    #             # Display a popup message with the achievement regarding the milestone achieved
+    #             message = f"Congratulations! You have achieved the milestone: {achievement}!"
+    #             # Display the achievement popup message
+    #             self.show_achievement_popup(message)
+    #             # After the popup is shown, set the achievement to completed in the dictionary so it will not be shown again
+    #             completed_achievements[achievement] = False
+    #             print(f'Output should be: {message} @gui.py:process_achievements')
+    #         # If the milestone has already been achieved and shown, print a message that the achievement has already been completed
+    #         elif not completed_achievements[achievement]:
+    #             print(f'Achievement {achievement} has already been completed.')
+    #         # If the milestone has not been achieved yet, print a message that the milestone has not been defined yet
+    #         else:
+    #             print(f'Milestone not defined yet, not enough genre count. Achievement: {achievement}, achieved: {achieved}')
+    #             # print(f'Achievement {achievement}, achieved: {achieved}')
+    #
+    #     # Write the completed achievements to the TXT file
+    #     write_completed_achievements(completed_achievements)  # Update the completed achievements in the file
 
-        # Loop through the achieved milestones
-        for achievement, achieved in achieved_milestones.items():
-            print(f'Completed achievements debug: {completed_achievements}')
-            # If the milestone has been achieved yet not shown, create a message based on the milestone achieved and show a popup
-            if completed_achievements.get(achievement, True):
-                print(f'Achievement {achievement} achieved and not previously completed.')
-                # Display a popup message with the achievement regarding the milestone achieved
-                message = f"Congratulations! You have achieved the milestone: {achievement}!"
-                # Display the achievement popup message
-                self.show_achievement_popup(message)
-                # After the popup is shown, set the achievement to completed in the dictionary so it will not be shown again
-                completed_achievements[achievement] = False
-                print(f'Output should be: {message} @gui.py:process_achievements')
-            # If the milestone has already been achieved and shown, print a message that the achievement has already been completed
-            elif not completed_achievements[achievement]:
-                print(f'Achievement {achievement} has already been completed.')
-            # If the milestone has not been achieved yet, print a message that the milestone has not been defined yet
-            else:
-                print(f'Milestone not defined yet, not enough genre count. Achievement: {achievement}, achieved: {achieved}')
-                # print(f'Achievement {achievement}, achieved: {achieved}')
+    def process_achievements(self, achieved_milestones: dict):
+        """
+        achieved_milestones comes from other_functions.check_achievement()
+        Example: {"Horror Fanatic": True, "Comedy Lover": True}
+        Only contains NEWLY unlocked achievements.
+        """
 
-        # Write the completed achievements to the TXT file
-        write_completed_achievements(completed_achievements)  # Update the completed achievements in the file
+        if not achieved_milestones:
+            print("No new achievements unlocked.")
+            return
+
+        for achievement in achieved_milestones.keys():
+            message = f"Congratulations! You have achieved the milestone: {achievement}!"
+            self.show_achievement_popup(message)
+            print(f"Popup shown for: {achievement}")
 
     # Function to show a popup with the achievement message, message created in process_achievements
     def show_achievement_popup(self, message):
